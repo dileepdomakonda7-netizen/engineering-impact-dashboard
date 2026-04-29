@@ -1,0 +1,1755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PostHog · Engineering Impact</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f4f5f7;color:#1a1a2e;font-size:13px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+a{color:inherit;text-decoration:none}
+
+/* ── Header ── */
+header{background:#1a1a2e;color:#fff;padding:8px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.header-left h1{font-size:14px;font-weight:700;letter-spacing:-.3px}
+.header-left h1 span{color:#f54e00}
+.header-left p{font-size:9px;color:#888;margin-top:2px;font-style:italic}
+.pills{display:flex;gap:5px}
+.pill{font-size:9px;background:rgba(255,255,255,.1);padding:2px 7px;border-radius:20px;color:#bbb}
+
+/* ── Quick Scan Strip ── */
+.qs-strip{background:#111827;padding:5px 20px;display:flex;flex-direction:column;gap:1px;flex-shrink:0;border-bottom:1px solid #2a2a3e}
+.qs-row{display:flex;align-items:center;gap:7px;padding:2px 0;cursor:pointer;border-radius:4px;transition:background .1s}
+.qs-row:hover{background:rgba(255,255,255,.04)}
+.qs-rank{font-size:11px;font-weight:800;color:#555;min-width:18px;text-align:right}
+.qs-r1{color:#f5c518}.qs-r2{color:#a0a0a0}.qs-r3{color:#cd7f32}
+.qs-avatar{width:16px;height:16px;border-radius:50%;flex-shrink:0}
+.qs-name{font-size:11px;font-weight:700;color:#e5e7eb;min-width:85px}
+.qs-badge{font-size:8px;font-weight:700;padding:1px 5px;border-radius:8px;color:#fff;white-space:nowrap;flex-shrink:0}
+.qs-score{font-size:12px;font-weight:800;color:#f54e00;min-width:28px;text-align:right;flex-shrink:0}
+.qs-sep{color:#374151;margin:0 2px;flex-shrink:0}
+.qs-why{font-size:10px;color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+
+/* ── Main layout ── */
+main{flex:1;min-height:0;display:grid;grid-template-rows:1fr auto;gap:8px;padding:8px 20px;overflow:hidden}
+.row1{display:grid;grid-template-columns:42% 58%;gap:8px;min-height:0}
+.row2{display:grid;grid-template-columns:1fr 1fr 195px;gap:8px;flex-shrink:0}
+.section-label{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#999;margin-bottom:5px}
+
+/* ── Impact Map ── */
+.map-box{background:#fff;border-radius:9px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:flex;flex-direction:column;min-height:0}
+.map-wrap{flex:1;position:relative;min-height:0}
+
+/* ── Top 5 cards ── */
+.cards-col{display:flex;flex-direction:column;gap:5px;min-height:0;overflow-y:auto}
+.cards-col::-webkit-scrollbar{width:3px}
+.cards-col::-webkit-scrollbar-thumb{background:#ddd;border-radius:3px}
+
+.eng-card{
+  background:#fff;border-radius:8px;padding:8px 10px;
+  display:grid;grid-template-columns:20px 28px 1fr auto;
+  gap:7px;align-items:center;
+  box-shadow:0 1px 3px rgba(0,0,0,.05);
+  cursor:pointer;border:2px solid transparent;
+  transition:box-shadow .15s,border-color .15s;flex-shrink:0
+}
+.eng-card:hover{box-shadow:0 3px 8px rgba(0,0,0,.1)}
+.eng-card.active{border-color:var(--ac)}
+.rank{font-size:12px;font-weight:800;color:#ccc;text-align:center}
+.r1 .rank{color:#f5c518}.r2 .rank{color:#a8a8a8}.r3 .rank{color:#cd7f32}
+.avatar{width:28px;height:28px;border-radius:50%}
+.eng-info{min-width:0}
+.eng-name-row{display:flex;align-items:center;gap:5px}
+.eng-name{font-weight:700;font-size:12px}
+.archetype-badge{font-size:8px;font-weight:700;padding:1px 5px;border-radius:8px;color:#fff}
+.eng-why{font-size:10px;color:#888;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eng-stats{display:flex;gap:4px;margin-top:2px}
+.stat-pill{font-size:9px;background:#f4f5f7;padding:1px 5px;border-radius:8px;color:#666;white-space:nowrap}
+.score-wrap{text-align:center;flex-shrink:0}
+.score-val{font-size:17px;font-weight:800}
+
+/* ── Detail panel ── */
+.detail{background:#fff;border-radius:8px;padding:10px 12px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:none;flex-shrink:0;margin-top:-3px}
+.detail.show{display:block}
+.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.detail h4{font-size:10px;font-weight:700;color:#777;margin-bottom:5px}
+.pr-row{display:flex;gap:5px;align-items:baseline;padding:2px 0;border-bottom:1px solid #f4f4f4;font-size:11px}
+.pr-row:last-of-type{border:none}
+.pr-row a{font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-row a:hover{color:#f54e00}
+.pr-num{color:#bbb;font-size:10px;min-width:34px}
+.pr-meta{color:#bbb;font-size:10px;white-space:nowrap}
+.pr-tag{font-size:8px;padding:1px 4px;border-radius:4px;margin-left:2px;font-weight:600;white-space:nowrap}
+.tag-clean{background:#dcfce7;color:#16a34a}
+.tag-issue{background:#dbeafe;color:#2563eb}
+.deriv-box{margin-top:4px}
+.deriv-row{display:flex;flex-direction:column;padding:4px 0;border-bottom:1px solid #f4f4f4}
+.deriv-row:last-child{border:none}
+.deriv-label{font-size:10px;font-weight:700;color:#555;margin-bottom:2px}
+.deriv-formula{font-size:10px;color:#888;font-family:ui-monospace,monospace;line-height:1.4}
+.rationale-box{margin-top:4px;padding:7px 8px;background:#f9fafb;border-radius:6px;font-size:10px;color:#666;line-height:1.45}
+.rationale-label{font-size:9px;font-weight:700;text-transform:uppercase;color:#aaa;margin-bottom:3px}
+.detail-foot{margin-top:6px;font-size:9px;color:#bbb}
+
+/* ── Breakdown ── */
+.breakdown-box{background:#fff;border-radius:9px;padding:10px 12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.breakdown-wrap{height:110px;position:relative}
+
+/* ── Insights ── */
+.insights-box{display:flex;flex-direction:column;gap:5px}
+.insight-card{background:#fff;border-radius:9px;padding:8px 10px;box-shadow:0 1px 3px rgba(0,0,0,.06);border-left:3px solid var(--ic);flex:1}
+.insight-title{font-size:10px;font-weight:700;margin-bottom:2px;line-height:1.3}
+.insight-body{font-size:9.5px;color:#666;line-height:1.4}
+
+/* ── Methodology ── */
+.method-box{background:#fff;border-radius:9px;padding:10px 12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.method-row{display:flex;align-items:flex-start;gap:6px;padding:4px 0;border-bottom:1px solid #f4f4f4}
+.method-row:last-child{border:none}
+.dim-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;margin-top:2px}
+.method-name{font-size:10px;font-weight:700}
+.method-pct{font-size:9px;color:#aaa;margin-left:2px}
+.method-desc{font-size:9px;color:#999;margin-top:1px;line-height:1.35}
+.impact-def{margin-top:8px;padding:6px 7px;background:#f9fafb;border-radius:5px;border-left:2px solid #f54e00;font-size:9px;color:#666;line-height:1.4;font-style:italic}
+
+footer{text-align:center;font-size:10px;color:#ccc;padding:4px;flex-shrink:0}
+
+/* ── Hiring Manager Modal ── */
+.hm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:200;display:none;align-items:center;justify-content:center;backdrop-filter:blur(4px);padding:16px}
+.hm-overlay.show{display:flex}
+.hm-panel{background:#fff;border-radius:16px;width:min(880px,96vw);max-height:88vh;overflow-y:auto;box-shadow:0 24px 80px rgba(0,0,0,.35);display:flex;flex-direction:column}
+.hm-panel::-webkit-scrollbar{width:4px}
+.hm-panel::-webkit-scrollbar-thumb{background:#ddd;border-radius:4px}
+.hm-header{background:linear-gradient(135deg,#0f0f1e 0%,#1e1346 50%,#0f172a 100%);color:#fff;padding:20px 26px 18px;border-radius:16px 16px 0 0;display:flex;justify-content:space-between;align-items:flex-start;flex-shrink:0}
+.hm-header-left{}
+.hm-eyebrow{font-size:9px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#f54e00;margin-bottom:5px}
+.hm-title{font-size:18px;font-weight:800;letter-spacing:-.4px;line-height:1.2}
+.hm-title em{color:#f54e00;font-style:normal}
+.hm-subtitle{font-size:11px;color:#94a3b8;margin-top:5px;line-height:1.5}
+.hm-close{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);color:#fff;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;transition:background .15s;flex-shrink:0}
+.hm-close:hover{background:rgba(255,255,255,.2)}
+.hm-body{padding:20px 26px;display:flex;flex-direction:column;gap:14px}
+.hm-eng{border:1.5px solid #e5e7eb;border-radius:12px;overflow:hidden;transition:box-shadow .15s}
+.hm-eng:hover{box-shadow:0 4px 16px rgba(0,0,0,.08)}
+.hm-eng-top{display:flex;align-items:center;gap:12px;padding:14px 16px;background:#fafafa;border-bottom:1px solid #f0f0f0}
+.hm-rank-badge{font-size:18px;font-weight:900;color:#e5e7eb;min-width:30px;text-align:center}
+.hm-rank-1{color:#f5c518}.hm-rank-2{color:#a8a8a8}.hm-rank-3{color:#cd7f32}
+.hm-avatar{width:40px;height:40px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.hm-eng-meta{flex:1}
+.hm-eng-name{font-size:14px;font-weight:800;display:flex;align-items:center;gap:7px}
+.hm-badge{font-size:8px;font-weight:700;padding:2px 7px;border-radius:8px;color:#fff}
+.hm-eng-sub{font-size:10px;color:#9ca3af;margin-top:2px}
+.hm-score{font-size:22px;font-weight:900;text-align:right}
+.hm-grid{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.hm-col{padding:12px 16px}
+.hm-col:first-child{border-right:1px solid #f0f0f0}
+.hm-col-title{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;margin-bottom:8px;display:flex;align-items:center;gap:5px}
+.hm-col-title.s{color:#16a34a}
+.hm-col-title.w{color:#d97706}
+.hm-bullet{display:flex;gap:8px;align-items:flex-start;font-size:11px;color:#374151;line-height:1.5;padding:3px 0}
+.hm-bullet+.hm-bullet{border-top:1px solid #f9fafb}
+.hm-icon-s{color:#16a34a;font-weight:700;flex-shrink:0;font-size:12px}
+.hm-icon-w{color:#d97706;font-weight:700;flex-shrink:0;font-size:12px}
+.hm-footer{padding:12px 26px 16px;border-top:1px solid #f4f5f7;font-size:10px;color:#9ca3af;font-style:italic;flex-shrink:0}
+.hm-btn{background:rgba(245,78,0,.15);border:1px solid rgba(245,78,0,.35);color:#f97316;padding:4px 11px;border-radius:8px;cursor:pointer;font-size:10px;font-weight:700;transition:all .15s;letter-spacing:.2px}
+.hm-btn:hover{background:rgba(245,78,0,.28);border-color:#f54e00;color:#fff}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <h1><span>PostHog</span>&nbsp;·&nbsp;Engineering Impact</h1>
+    <p>Who matters most and why — last 90 days</p>
+  </div>
+  <div class="pills">
+    <span class="pill">670 merged PRs</span>
+    <span class="pill">86 contributors</span>
+    <span class="pill">since 2026-01-29</span>
+    <button class="hm-btn" onclick="document.getElementById('hmOverlay').classList.add('show')">📋 Hiring Manager Notes</button>
+  </div>
+</header>
+
+<!-- Hiring Manager Modal -->
+<div class="hm-overlay" id="hmOverlay" onclick="if(event.target===this)this.classList.remove('show')">
+  <div class="hm-panel">
+    <div class="hm-header">
+      <div class="hm-header-left">
+        <div class="hm-eyebrow">Confidential · For Hiring Manager</div>
+        <div class="hm-title">Engineering Signal Report — <em>PostHog</em></div>
+        <div class="hm-subtitle">Strengths and development areas for the top 5 contributors<br>Derived from 90 days of GitHub merge, review, and ownership signals.</div>
+      </div>
+      <button class="hm-close" onclick="document.getElementById('hmOverlay').classList.remove('show')">×</button>
+    </div>
+    <div class="hm-body" id="hmBody"></div>
+    <div class="hm-footer">Scores surface signals, not verdicts. Every number links to a verifiable GitHub event. Use to start conversations, not end them.</div>
+  </div>
+</div>
+
+<!-- Quick scan: answers "who matters?" before any scrolling -->
+<div class="qs-strip" id="qsStrip"></div>
+
+<main>
+  <div class="row1">
+    <div class="map-box">
+      <div class="section-label">Impact Map — Delivery vs Team Leverage</div>
+      <div class="map-wrap"><canvas id="scatter"></canvas></div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:5px;min-height:0">
+      <div class="section-label">Top 5 — click any card for score derivation</div>
+      <div class="cards-col" id="cardList"></div>
+      <div class="detail" id="detailPanel"></div>
+    </div>
+  </div>
+
+  <div class="row2">
+    <div class="breakdown-box">
+      <div class="section-label">Score breakdown — top 5</div>
+      <div class="breakdown-wrap"><canvas id="breakdown"></canvas></div>
+    </div>
+
+    <div class="insights-box" id="insightsList">
+      <div class="section-label">Non-obvious insights</div>
+    </div>
+
+    <div class="method-box">
+      <div class="section-label">Scoring</div>
+      <div class="method-row">
+        <div class="dim-dot" style="background:#f54e00"></div>
+        <div><div><span class="method-name">Delivery</span><span class="method-pct">40%</span></div>
+        <div class="method-desc">complexity × efficiency × trust mult</div></div>
+      </div>
+      <div class="method-row">
+        <div class="dim-dot" style="background:#10b981"></div>
+        <div><div><span class="method-name">Leverage</span><span class="method-pct">35%</span></div>
+        <div class="method-desc">unblocking reviews × depth × breadth</div></div>
+      </div>
+      <div class="method-row">
+        <div class="dim-dot" style="background:#3b82f6"></div>
+        <div><div><span class="method-name">Ownership</span><span class="method-pct">15%</span></div>
+        <div class="method-desc">issue closes + stale rescues</div></div>
+      </div>
+      <div class="method-row">
+        <div class="dim-dot" style="background:#a855f7"></div>
+        <div><div><span class="method-name">Influence</span><span class="method-pct">10%</span></div>
+        <div class="method-desc">first reviews + blocking feedback</div></div>
+      </div>
+      <div class="impact-def">"Impact is the degree to which an engineer changes what ships, what holds up, and how fast everyone else moves."</div>
+    </div>
+  </div>
+</main>
+
+<footer>Generated 2026-04-29 12:03 UTC · github.com/PostHog/posthog</footer>
+
+<script>
+const TOP5     = [
+  {
+    "login": "webjunkie",
+    "avatar_url": "https://avatars.githubusercontent.com/u/59713?v=4",
+    "merged_prs": 26,
+    "sum_files": 690,
+    "changes_requested_received": 0,
+    "trust_prs": 26,
+    "issue_closing_prs": 2,
+    "reviews_received": 30,
+    "reviews_given": 29,
+    "review_chars": 504,
+    "unblocking_reviews": 7,
+    "stale_rescues": 6,
+    "first_reviews": 25,
+    "cr_given": 0,
+    "top_prs": [
+      {
+        "number": 54909,
+        "title": "fix(openapi): eliminate all drf-spectacular warnings and gate CI with --fail-on-warn",
+        "url": "https://github.com/PostHog/posthog/pull/54909",
+        "files": 147,
+        "complexity": 40.011,
+        "merged_at": "2026-04-24",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 24707,
+        "title": "chore(deps): Upgrade Django 5 try 2",
+        "url": "https://github.com/PostHog/posthog/pull/24707",
+        "files": 194,
+        "complexity": 39.992,
+        "merged_at": "2026-04-27",
+        "closes_issue": true,
+        "clean_merge": true
+      },
+      {
+        "number": 55956,
+        "title": "chore(mcp): sort tool keys in YAML and JSON definitions",
+        "url": "https://github.com/PostHog/posthog/pull/55956",
+        "files": 64,
+        "complexity": 33.423,
+        "merged_at": "2026-04-28",
+        "closes_issue": false,
+        "clean_merge": true
+      }
+    ],
+    "avg_files": 26.5,
+    "trust_rate": 100,
+    "team_avg_trust": 97,
+    "trust_mult": 1.3,
+    "rev_eff": 1.0,
+    "depth_mult": 1.06,
+    "breadth": 2.48,
+    "other_reviews": 22,
+    "avg_chars_per_review": 17,
+    "discussion_depth": 1.2,
+    "distinct_reviewees_count": 11,
+    "delivery_derivation": "26 PRs \u00d7 avg 26.5 files/PR \u00d7 1.3\u00d7 trust mult (100% clean-merge rate)",
+    "leverage_derivation": "7 stall-breaking (\u00d72) + 22 regular reviews \u00d7 1.06\u00d7 depth \u00d7 2.48\u00d7 reach (11 teammates)",
+    "ownership_derivation": "2 issue-closing PRs (\u00d73) + 6 stale rescues (\u00d72)",
+    "d_delivery_n": 100.0,
+    "d_leverage_n": 28.7,
+    "d_ownership_n": 52.9,
+    "d_influence_n": 59.5,
+    "impact": 63.9,
+    "top_q_count": 3,
+    "archetype": "Feature Driver",
+    "archetype_color": "#f54e00",
+    "why": "Shipped 26 PRs (avg 26.5 files each); 100% merged without rework",
+    "key_stats": [
+      "26 merged PRs",
+      "29 reviews",
+      "100% clean"
+    ],
+    "archetype_rationale": "Delivery score 100 is in the top 30% of active contributors. Avg 26.5 files/PR puts their changes in the top complexity tier.",
+    "strengths": [
+      "Ships high-complexity work \u2014 26 PRs averaging 26.5 files each; top delivery on the team",
+      "100% clean-merge rate \u2014 code trusted on first read, reduces reviewer cost significantly"
+    ],
+    "weaknesses": [],
+    "rank": 1
+  },
+  {
+    "login": "richardsolomou",
+    "avatar_url": "https://avatars.githubusercontent.com/u/2622273?v=4",
+    "merged_prs": 5,
+    "sum_files": 29,
+    "changes_requested_received": 0,
+    "trust_prs": 5,
+    "issue_closing_prs": 1,
+    "reviews_received": 7,
+    "reviews_given": 31,
+    "review_chars": 40613,
+    "unblocking_reviews": 19,
+    "stale_rescues": 11,
+    "first_reviews": 25,
+    "cr_given": 6,
+    "top_prs": [
+      {
+        "number": 56632,
+        "title": "feat(llma): allow agents to create and delete evaluation reports",
+        "url": "https://github.com/PostHog/posthog/pull/56632",
+        "files": 14,
+        "complexity": 18.466,
+        "merged_at": "2026-04-29",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 56665,
+        "title": "fix(llma): improve sentiment + summarization MCP tool schemas",
+        "url": "https://github.com/PostHog/posthog/pull/56665",
+        "files": 9,
+        "complexity": 11.099,
+        "merged_at": "2026-04-28",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 55681,
+        "title": "fix(llma): surface playground error messages and capture exceptions",
+        "url": "https://github.com/PostHog/posthog/pull/55681",
+        "files": 2,
+        "complexity": 5.582,
+        "merged_at": "2026-04-23",
+        "closes_issue": true,
+        "clean_merge": true
+      }
+    ],
+    "avg_files": 5.8,
+    "trust_rate": 100,
+    "team_avg_trust": 97,
+    "trust_mult": 1.3,
+    "rev_eff": 1.0,
+    "depth_mult": 3.0,
+    "breadth": 2.2,
+    "other_reviews": 12,
+    "avg_chars_per_review": 1310,
+    "discussion_depth": 1.4,
+    "distinct_reviewees_count": 8,
+    "delivery_derivation": "5 PRs \u00d7 avg 5.8 files/PR \u00d7 1.3\u00d7 trust mult (100% clean-merge rate)",
+    "leverage_derivation": "19 stall-breaking (\u00d72) + 12 regular reviews \u00d7 3.0\u00d7 depth \u00d7 2.2\u00d7 reach (8 teammates)",
+    "ownership_derivation": "1 issue-closing PRs (\u00d73) + 11 stale rescues (\u00d72)",
+    "d_delivery_n": 11.7,
+    "d_leverage_n": 100.0,
+    "d_ownership_n": 73.5,
+    "d_influence_n": 66.7,
+    "impact": 57.4,
+    "top_q_count": 2,
+    "archetype": "Team Amplifier",
+    "archetype_color": "#10b981",
+    "why": "Reviewed 31 PRs across 8 authors; cleared 19 stalled",
+    "key_stats": [
+      "5 merged PRs",
+      "31 reviews",
+      "100% clean"
+    ],
+    "archetype_rationale": "Leverage score 100 is in the top 30%. Reviews 8 distinct authors \u2014 avg 1310 chars/review, well above a rubber-stamp.",
+    "strengths": [
+      "100% clean-merge rate \u2014 code trusted on first read, reduces reviewer cost significantly",
+      "Team force-multiplier \u2014 31 reviews across 8 distinct authors, 19 stalls cleared"
+    ],
+    "weaknesses": [
+      "Low direct output \u2014 5 PRs in 90 days; not a primary shipper"
+    ],
+    "rank": 2
+  },
+  {
+    "login": "Gilbert09",
+    "avatar_url": "https://avatars.githubusercontent.com/u/1459269?v=4",
+    "merged_prs": 30,
+    "sum_files": 290,
+    "changes_requested_received": 0,
+    "trust_prs": 30,
+    "issue_closing_prs": 0,
+    "reviews_received": 28,
+    "reviews_given": 35,
+    "review_chars": 539,
+    "unblocking_reviews": 6,
+    "stale_rescues": 5,
+    "first_reviews": 33,
+    "cr_given": 4,
+    "top_prs": [
+      {
+        "number": 56147,
+        "title": "chore(data-warehouse): Moved source docs from .com to this repo",
+        "url": "https://github.com/PostHog/posthog/pull/56147",
+        "files": 45,
+        "complexity": 29.328,
+        "merged_at": "2026-04-27",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 56738,
+        "title": "chore(data-warehouse): Remove source docs",
+        "url": "https://github.com/PostHog/posthog/pull/56738",
+        "files": 44,
+        "complexity": 29.0,
+        "merged_at": "2026-04-28",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 55551,
+        "title": "feat(data-warehouse): schema detail scene and source/schema metrics",
+        "url": "https://github.com/PostHog/posthog/pull/55551",
+        "files": 19,
+        "complexity": 23.986,
+        "merged_at": "2026-04-28",
+        "closes_issue": false,
+        "clean_merge": true
+      }
+    ],
+    "avg_files": 9.7,
+    "trust_rate": 100,
+    "team_avg_trust": 97,
+    "trust_mult": 1.3,
+    "rev_eff": 1.0,
+    "depth_mult": 1.05,
+    "breadth": 2.08,
+    "other_reviews": 29,
+    "avg_chars_per_review": 15,
+    "discussion_depth": 0.9,
+    "distinct_reviewees_count": 7,
+    "delivery_derivation": "30 PRs \u00d7 avg 9.7 files/PR \u00d7 1.3\u00d7 trust mult (100% clean-merge rate)",
+    "leverage_derivation": "6 stall-breaking (\u00d72) + 29 regular reviews \u00d7 1.05\u00d7 depth \u00d7 2.08\u00d7 reach (7 teammates)",
+    "ownership_derivation": "0 issue-closing PRs (\u00d73) + 5 stale rescues (\u00d72)",
+    "d_delivery_n": 86.8,
+    "d_leverage_n": 27.1,
+    "d_ownership_n": 29.4,
+    "d_influence_n": 83.3,
+    "impact": 56.9,
+    "top_q_count": 3,
+    "archetype": "Feature Driver",
+    "archetype_color": "#f54e00",
+    "why": "Shipped 30 PRs (avg 9.7 files each); 100% merged without rework",
+    "key_stats": [
+      "30 merged PRs",
+      "35 reviews",
+      "100% clean"
+    ],
+    "archetype_rationale": "Delivery score 87 is in the top 30% of active contributors. Avg 9.7 files/PR puts their changes in the top complexity tier.",
+    "strengths": [
+      "Ships high-complexity work \u2014 30 PRs averaging 9.7 files each; top delivery on the team",
+      "100% clean-merge rate \u2014 code trusted on first read, reduces reviewer cost significantly"
+    ],
+    "weaknesses": [],
+    "rank": 3
+  },
+  {
+    "login": "pauldambra",
+    "avatar_url": "https://avatars.githubusercontent.com/u/984817?v=4",
+    "merged_prs": 43,
+    "sum_files": 266,
+    "changes_requested_received": 0,
+    "trust_prs": 43,
+    "issue_closing_prs": 0,
+    "reviews_received": 22,
+    "reviews_given": 18,
+    "review_chars": 301,
+    "unblocking_reviews": 0,
+    "stale_rescues": 0,
+    "first_reviews": 18,
+    "cr_given": 0,
+    "top_prs": [
+      {
+        "number": 56229,
+        "title": "feat(event-definitions): add promoted_property to EventDefinition",
+        "url": "https://github.com/PostHog/posthog/pull/56229",
+        "files": 40,
+        "complexity": 26.184,
+        "merged_at": "2026-04-28",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 55522,
+        "title": "feat(replay): add backend logs minifilter to session inspector",
+        "url": "https://github.com/PostHog/posthog/pull/55522",
+        "files": 42,
+        "complexity": 25.828,
+        "merged_at": "2026-04-25",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 55627,
+        "title": "feat(taxonomic-filter): better autocapture search - surface $event_type shortcuts inline in search",
+        "url": "https://github.com/PostHog/posthog/pull/55627",
+        "files": 16,
+        "complexity": 18.617,
+        "merged_at": "2026-04-24",
+        "closes_issue": false,
+        "clean_merge": true
+      }
+    ],
+    "avg_files": 6.2,
+    "trust_rate": 100,
+    "team_avg_trust": 97,
+    "trust_mult": 1.3,
+    "rev_eff": 1.0,
+    "depth_mult": 1.06,
+    "breadth": 2.4,
+    "other_reviews": 18,
+    "avg_chars_per_review": 17,
+    "discussion_depth": 0.5,
+    "distinct_reviewees_count": 10,
+    "delivery_derivation": "43 PRs \u00d7 avg 6.2 files/PR \u00d7 1.3\u00d7 trust mult (100% clean-merge rate)",
+    "leverage_derivation": "0 stall-breaking (\u00d72) + 18 regular reviews \u00d7 1.06\u00d7 depth \u00d7 2.4\u00d7 reach (10 teammates)",
+    "ownership_derivation": "0 issue-closing PRs (\u00d73) + 0 stale rescues (\u00d72)",
+    "d_delivery_n": 87.5,
+    "d_leverage_n": 13.9,
+    "d_ownership_n": 0.0,
+    "d_influence_n": 42.9,
+    "impact": 44.2,
+    "top_q_count": 2,
+    "archetype": "Feature Driver",
+    "archetype_color": "#f54e00",
+    "why": "Shipped 43 PRs (avg 6.2 files each); 100% merged without rework",
+    "key_stats": [
+      "43 merged PRs",
+      "18 reviews",
+      "100% clean"
+    ],
+    "archetype_rationale": "Delivery score 88 is in the top 30% of active contributors. Avg 6.2 files/PR puts their changes in the top complexity tier.",
+    "strengths": [
+      "Ships high-complexity work \u2014 43 PRs averaging 6.2 files each; top delivery on the team",
+      "100% clean-merge rate \u2014 code trusted on first read, reduces reviewer cost significantly"
+    ],
+    "weaknesses": [
+      "Minimal team investment \u2014 low review volume and narrow author reach; works largely in isolation",
+      "No ownership signal detected \u2014 zero issue closes or stale rescues in the window"
+    ],
+    "rank": 4
+  },
+  {
+    "login": "rnegron",
+    "avatar_url": "https://avatars.githubusercontent.com/u/4153103?v=4",
+    "merged_prs": 21,
+    "sum_files": 239,
+    "changes_requested_received": 0,
+    "trust_prs": 21,
+    "issue_closing_prs": 0,
+    "reviews_received": 20,
+    "reviews_given": 29,
+    "review_chars": 936,
+    "unblocking_reviews": 11,
+    "stale_rescues": 4,
+    "first_reviews": 24,
+    "cr_given": 0,
+    "top_prs": [
+      {
+        "number": 51686,
+        "title": "refactor(hogli): restructure as standalone package in tools/hogli (v2)",
+        "url": "https://github.com/PostHog/posthog/pull/51686",
+        "files": 85,
+        "complexity": 34.439,
+        "merged_at": "2026-04-29",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 56762,
+        "title": "fix(ci): replace run_id with github.ref in concurrency groups",
+        "url": "https://github.com/PostHog/posthog/pull/56762",
+        "files": 38,
+        "complexity": 20.884,
+        "merged_at": "2026-04-29",
+        "closes_issue": false,
+        "clean_merge": true
+      },
+      {
+        "number": 54775,
+        "title": "chore(ci): upgrade paths-filter, pnpm, and rust-cache to node24",
+        "url": "https://github.com/PostHog/posthog/pull/54775",
+        "files": 32,
+        "complexity": 17.353,
+        "merged_at": "2026-04-24",
+        "closes_issue": false,
+        "clean_merge": true
+      }
+    ],
+    "avg_files": 11.4,
+    "trust_rate": 100,
+    "team_avg_trust": 97,
+    "trust_mult": 1.3,
+    "rev_eff": 1.0,
+    "depth_mult": 1.11,
+    "breadth": 2.3,
+    "other_reviews": 18,
+    "avg_chars_per_review": 32,
+    "discussion_depth": 1.0,
+    "distinct_reviewees_count": 9,
+    "delivery_derivation": "21 PRs \u00d7 avg 11.4 files/PR \u00d7 1.3\u00d7 trust mult (100% clean-merge rate)",
+    "leverage_derivation": "11 stall-breaking (\u00d72) + 18 regular reviews \u00d7 1.11\u00d7 depth \u00d7 2.3\u00d7 reach (9 teammates)",
+    "ownership_derivation": "0 issue-closing PRs (\u00d73) + 4 stale rescues (\u00d72)",
+    "d_delivery_n": 46.9,
+    "d_leverage_n": 30.9,
+    "d_ownership_n": 23.5,
+    "d_influence_n": 57.1,
+    "impact": 38.8,
+    "top_q_count": 3,
+    "archetype": "Feature Driver",
+    "archetype_color": "#f54e00",
+    "why": "Shipped 21 PRs (avg 11.4 files each); 100% merged without rework",
+    "key_stats": [
+      "21 merged PRs",
+      "29 reviews",
+      "100% clean"
+    ],
+    "archetype_rationale": "Delivery score 47 is in the top 30% of active contributors. Avg 11.4 files/PR puts their changes in the top complexity tier.",
+    "strengths": [
+      "Consistent deliverer \u2014 21 merged PRs at solid complexity",
+      "100% clean-merge rate \u2014 code trusted on first read, reduces reviewer cost significantly"
+    ],
+    "weaknesses": [],
+    "rank": 5
+  }
+];
+const SCATTER  = [
+  {
+    "login": "webjunkie",
+    "x": 100.0,
+    "y": 28.7,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 63.9,
+    "rank": 1
+  },
+  {
+    "login": "richardsolomou",
+    "x": 11.7,
+    "y": 100.0,
+    "archetype": "Team Amplifier",
+    "color": "#10b981",
+    "impact": 57.4,
+    "rank": 2
+  },
+  {
+    "login": "Gilbert09",
+    "x": 86.8,
+    "y": 27.1,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 56.9,
+    "rank": 3
+  },
+  {
+    "login": "pauldambra",
+    "x": 87.5,
+    "y": 13.9,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 44.2,
+    "rank": 4
+  },
+  {
+    "login": "rnegron",
+    "x": 46.9,
+    "y": 30.9,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 38.8,
+    "rank": 5
+  },
+  {
+    "login": "MarconLP",
+    "x": 56.2,
+    "y": 8.8,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 31.5,
+    "rank": 6
+  },
+  {
+    "login": "tatoalo",
+    "x": 41.7,
+    "y": 16.3,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 30.4,
+    "rank": 7
+  },
+  {
+    "login": "jose-sequeira",
+    "x": 11.1,
+    "y": 20.4,
+    "archetype": "Reliable Closer",
+    "color": "#3b82f6",
+    "impact": 29.7,
+    "rank": 8
+  },
+  {
+    "login": "sampennington",
+    "x": 58.7,
+    "y": 5.8,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 28.8,
+    "rank": 9
+  },
+  {
+    "login": "andrewm4894",
+    "x": 53.0,
+    "y": 4.9,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 25.9,
+    "rank": 10
+  },
+  {
+    "login": "mariusandra",
+    "x": 19.4,
+    "y": 29.1,
+    "archetype": "Team Amplifier",
+    "color": "#10b981",
+    "impact": 25.5,
+    "rank": 11
+  },
+  {
+    "login": "skoob13",
+    "x": 43.4,
+    "y": 10.4,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 24.3,
+    "rank": 12
+  },
+  {
+    "login": "dmarticus",
+    "x": 22.7,
+    "y": 14.3,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 21.6,
+    "rank": 13
+  },
+  {
+    "login": "lricoy",
+    "x": 37.5,
+    "y": 8.1,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 21.3,
+    "rank": 14
+  },
+  {
+    "login": "jonmcwest",
+    "x": 48.4,
+    "y": 2.5,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 21.2,
+    "rank": 15
+  },
+  {
+    "login": "MattBro",
+    "x": 31.6,
+    "y": 3.2,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 20.0,
+    "rank": 16
+  },
+  {
+    "login": "fercgomes",
+    "x": 6.4,
+    "y": 17.5,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 20.0,
+    "rank": 17
+  },
+  {
+    "login": "benjackwhite",
+    "x": 43.1,
+    "y": 3.8,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 19.1,
+    "rank": 18
+  },
+  {
+    "login": "TueHaulund",
+    "x": 18.8,
+    "y": 13.3,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 19.0,
+    "rank": 19
+  },
+  {
+    "login": "robbie-c",
+    "x": 26.6,
+    "y": 8.4,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 17.6,
+    "rank": 20
+  },
+  {
+    "login": "andehen",
+    "x": 18.0,
+    "y": 11.2,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 16.7,
+    "rank": 21
+  },
+  {
+    "login": "joshsny",
+    "x": 1.3,
+    "y": 21.0,
+    "archetype": "Reliable Closer",
+    "color": "#3b82f6",
+    "impact": 15.9,
+    "rank": 22
+  },
+  {
+    "login": "a-lider",
+    "x": 22.1,
+    "y": 6.5,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 14.7,
+    "rank": 23
+  },
+  {
+    "login": "thmsobrmlr",
+    "x": 27.3,
+    "y": 3.6,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 14.3,
+    "rank": 24
+  },
+  {
+    "login": "adamleithp",
+    "x": 23.7,
+    "y": 7.7,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 14.3,
+    "rank": 25
+  },
+  {
+    "login": "sakce",
+    "x": 23.5,
+    "y": 4.2,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 12.3,
+    "rank": 26
+  },
+  {
+    "login": "cvolzer3",
+    "x": 30.0,
+    "y": 0.2,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 12.3,
+    "rank": 27
+  },
+  {
+    "login": "mp-hog",
+    "x": 21.8,
+    "y": 3.1,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 12.1,
+    "rank": 28
+  },
+  {
+    "login": "Radu-Raicea",
+    "x": 11.8,
+    "y": 8.6,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 11.8,
+    "rank": 29
+  },
+  {
+    "login": "gustavohstrassburger",
+    "x": 14.2,
+    "y": 6.8,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 11.3,
+    "rank": 30
+  },
+  {
+    "login": "orian",
+    "x": 13.3,
+    "y": 10.2,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 11.2,
+    "rank": 31
+  },
+  {
+    "login": "andyzzhao",
+    "x": 12.0,
+    "y": 6.4,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 11.0,
+    "rank": 32
+  },
+  {
+    "login": "eli-r-ph",
+    "x": 10.5,
+    "y": 10.5,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 11.0,
+    "rank": 33
+  },
+  {
+    "login": "sortafreel",
+    "x": 4.9,
+    "y": 17.9,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 10.9,
+    "rank": 34
+  },
+  {
+    "login": "veryayskiy",
+    "x": 25.6,
+    "y": 0.6,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 10.9,
+    "rank": 35
+  },
+  {
+    "login": "VojtechBartos",
+    "x": 9.0,
+    "y": 12.1,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 10.2,
+    "rank": 36
+  },
+  {
+    "login": "frankh",
+    "x": 11.1,
+    "y": 6.8,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 10.2,
+    "rank": 37
+  },
+  {
+    "login": "Piccirello",
+    "x": 5.5,
+    "y": 12.1,
+    "archetype": "Reliable Closer",
+    "color": "#3b82f6",
+    "impact": 10.1,
+    "rank": 38
+  },
+  {
+    "login": "georgemunyoro",
+    "x": 13.6,
+    "y": 5.6,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 10.0,
+    "rank": 39
+  },
+  {
+    "login": "arthurdedeus",
+    "x": 14.9,
+    "y": 4.9,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 9.8,
+    "rank": 40
+  },
+  {
+    "login": "pl",
+    "x": 13.4,
+    "y": 6.1,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 9.4,
+    "rank": 41
+  },
+  {
+    "login": "haacked",
+    "x": 15.2,
+    "y": 2.4,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 8.8,
+    "rank": 42
+  },
+  {
+    "login": "hpouillot",
+    "x": 16.7,
+    "y": 2.6,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 8.3,
+    "rank": 43
+  },
+  {
+    "login": "gesh",
+    "x": 14.6,
+    "y": 1.3,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 8.3,
+    "rank": 44
+  },
+  {
+    "login": "brandonleung",
+    "x": 14.9,
+    "y": 1.4,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 8.3,
+    "rank": 45
+  },
+  {
+    "login": "jurajmajerik",
+    "x": 9.4,
+    "y": 4.3,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 7.8,
+    "rank": 46
+  },
+  {
+    "login": "meikelmosby",
+    "x": 2.8,
+    "y": 8.3,
+    "archetype": "Reliable Closer",
+    "color": "#3b82f6",
+    "impact": 7.7,
+    "rank": 47
+  },
+  {
+    "login": "rodrigoi",
+    "x": 18.6,
+    "y": 0.3,
+    "archetype": "Feature Driver",
+    "color": "#f54e00",
+    "impact": 7.5,
+    "rank": 48
+  },
+  {
+    "login": "dmarchuk",
+    "x": 5.2,
+    "y": 8.3,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 7.5,
+    "rank": 49
+  },
+  {
+    "login": "yasen-posthog",
+    "x": 5.6,
+    "y": 7.5,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 7.5,
+    "rank": 50
+  },
+  {
+    "login": "lucasheriques",
+    "x": 7.4,
+    "y": 4.2,
+    "archetype": "Reliable Closer",
+    "color": "#3b82f6",
+    "impact": 7.4,
+    "rank": 51
+  },
+  {
+    "login": "aspicer",
+    "x": 16.4,
+    "y": 0.2,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 6.9,
+    "rank": 52
+  },
+  {
+    "login": "cat-ph",
+    "x": 3.8,
+    "y": 7.3,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 6.9,
+    "rank": 53
+  },
+  {
+    "login": "vdekrijger",
+    "x": 12.1,
+    "y": 2.7,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 6.7,
+    "rank": 54
+  },
+  {
+    "login": "carlos-marchal-ph",
+    "x": 9.6,
+    "y": 3.4,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 6.6,
+    "rank": 55
+  },
+  {
+    "login": "tomasfarias",
+    "x": 13.6,
+    "y": 0.6,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 6.4,
+    "rank": 56
+  },
+  {
+    "login": "danielcarletti",
+    "x": 11.7,
+    "y": 1.5,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 6.2,
+    "rank": 57
+  },
+  {
+    "login": "Twixes",
+    "x": 14.6,
+    "y": 0.2,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 6.2,
+    "rank": 58
+  },
+  {
+    "login": "rafaeelaudibert",
+    "x": 13.7,
+    "y": 0.7,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 6.2,
+    "rank": 59
+  },
+  {
+    "login": "nickbest-ph",
+    "x": 12.6,
+    "y": 1.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 5.9,
+    "rank": 60
+  },
+  {
+    "login": "fasyy612",
+    "x": 10.4,
+    "y": 1.7,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 5.7,
+    "rank": 61
+  },
+  {
+    "login": "ablaszkiewicz",
+    "x": 7.9,
+    "y": 1.3,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 5.2,
+    "rank": 62
+  },
+  {
+    "login": "feliperalmeida",
+    "x": 1.2,
+    "y": 7.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 4.8,
+    "rank": 63
+  },
+  {
+    "login": "ksvat",
+    "x": 8.6,
+    "y": 1.7,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 4.7,
+    "rank": 64
+  },
+  {
+    "login": "havenbarnes",
+    "x": 11.3,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 4.5,
+    "rank": 65
+  },
+  {
+    "login": "jabahamondes",
+    "x": 8.1,
+    "y": 0.8,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 4.2,
+    "rank": 66
+  },
+  {
+    "login": "patricio-posthog",
+    "x": 1.2,
+    "y": 3.4,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 4.0,
+    "rank": 67
+  },
+  {
+    "login": "andrewjmcgehee",
+    "x": 7.9,
+    "y": 0.4,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 3.8,
+    "rank": 68
+  },
+  {
+    "login": "jordanm-posthog",
+    "x": 8.5,
+    "y": 0.8,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 3.7,
+    "rank": 69
+  },
+  {
+    "login": "oliverb123",
+    "x": 6.6,
+    "y": 0.7,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 3.4,
+    "rank": 70
+  },
+  {
+    "login": "rorylshanks",
+    "x": 0.0,
+    "y": 4.9,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 3.4,
+    "rank": 71
+  },
+  {
+    "login": "DanielVisca",
+    "x": 6.2,
+    "y": 0.4,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 3.1,
+    "rank": 72
+  },
+  {
+    "login": "ReeceJones",
+    "x": 7.4,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 3.0,
+    "rank": 73
+  },
+  {
+    "login": "EDsCODE",
+    "x": 6.6,
+    "y": 0.2,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 3.0,
+    "rank": 74
+  },
+  {
+    "login": "rossgray",
+    "x": 1.7,
+    "y": 1.6,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 2.8,
+    "rank": 75
+  },
+  {
+    "login": "christiaan-ph",
+    "x": 6.9,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 2.8,
+    "rank": 76
+  },
+  {
+    "login": "fivestarspicy",
+    "x": 5.7,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 2.3,
+    "rank": 77
+  },
+  {
+    "login": "charlesvien",
+    "x": 5.0,
+    "y": 0.2,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 2.3,
+    "rank": 78
+  },
+  {
+    "login": "matheus-vb",
+    "x": 4.0,
+    "y": 0.3,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 1.9,
+    "rank": 79
+  },
+  {
+    "login": "z0br0wn",
+    "x": 4.6,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 1.8,
+    "rank": 80
+  },
+  {
+    "login": "ryans-posthog",
+    "x": 3.7,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 1.5,
+    "rank": 81
+  },
+  {
+    "login": "willwearing",
+    "x": 3.5,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 1.4,
+    "rank": 82
+  },
+  {
+    "login": "marandaneto",
+    "x": 3.5,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 1.4,
+    "rank": 83
+  },
+  {
+    "login": "darkopia",
+    "x": 2.9,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 1.2,
+    "rank": 84
+  },
+  {
+    "login": "xljones",
+    "x": 2.8,
+    "y": 0.0,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 1.1,
+    "rank": 85
+  },
+  {
+    "login": "bciaraldi",
+    "x": 1.7,
+    "y": 0.2,
+    "archetype": "Quiet Workhorse",
+    "color": "#6b7280",
+    "impact": 1.0,
+    "rank": 86
+  }
+];
+const INSIGHTS = [
+  {
+    "icon": "\u26a0",
+    "color": "#f59e0b",
+    "title": "Review bottleneck: fercgomes & Gilbert09 account for 10% of all 743 reviews",
+    "body": "40 and 35 reviews respectively. Losing either would measurably slow team delivery."
+  },
+  {
+    "icon": "\ud83d\udd0d",
+    "color": "#7c3aed",
+    "title": "Hidden leader: eli-r-ph's PRs attract 5.0 reviewers each (4.2\u00d7 the team median)",
+    "body": "High discussion-per-PR signals harder, higher-stakes problems \u2014 not just volume."
+  },
+  {
+    "icon": "\ud83d\udd17",
+    "color": "#10b981",
+    "title": "Cross-team glue: webjunkie reviewed PRs from 11 distinct authors",
+    "body": "The widest review reach on the team \u2014 working across ownership boundaries, not just their own domain."
+  }
+];
+
+function esc(s) {
+  return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+// ── Quick Scan Strip ─────────────────────────────────────────────────────────
+const qs = document.getElementById("qsStrip");
+TOP5.forEach((eng, i) => {
+  const row = document.createElement("div");
+  row.className = "qs-row";
+  row.innerHTML = `
+    <span class="qs-rank qs-r${eng.rank}">#${eng.rank}</span>
+    <img class="qs-avatar" src="${eng.avatar_url}" alt=""
+         onerror="this.src='https://github.com/identicons/${eng.login}.png'">
+    <span class="qs-name">${esc(eng.login)}</span>
+    <span class="qs-badge" style="background:${eng.archetype_color}">${esc(eng.archetype)}</span>
+    <span class="qs-score">${eng.impact}</span>
+    <span class="qs-sep">—</span>
+    <span class="qs-why">${esc(eng.why)}</span>`;
+  row.addEventListener("click", () => {
+    const card = document.querySelectorAll(".eng-card")[i];
+    if (card) card.click();
+    card && card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  qs.appendChild(row);
+});
+
+// ── Engineer Cards ────────────────────────────────────────────────────────────
+const cardList    = document.getElementById("cardList");
+const detailPanel = document.getElementById("detailPanel");
+let activeIdx = null;
+
+TOP5.forEach((eng, i) => {
+  const card = document.createElement("div");
+  card.className = `eng-card r${eng.rank}`;
+  card.style.setProperty("--ac", eng.archetype_color);
+  const statsHtml = (eng.key_stats || []).map(s =>
+    `<span class="stat-pill">${esc(s)}</span>`).join("");
+  card.innerHTML = `
+    <div class="rank">#${eng.rank}</div>
+    <img class="avatar" src="${eng.avatar_url}" alt="${eng.login}"
+         onerror="this.src='https://github.com/identicons/${eng.login}.png'">
+    <div class="eng-info">
+      <div class="eng-name-row">
+        <span class="eng-name">${esc(eng.login)}</span>
+        <span class="archetype-badge" style="background:${eng.archetype_color}">${esc(eng.archetype)}</span>
+      </div>
+      <div class="eng-why">${esc(eng.why)}</div>
+      <div class="eng-stats">${statsHtml}</div>
+    </div>
+    <div class="score-wrap">
+      <div class="score-val" style="color:${eng.archetype_color}">${eng.impact}</div>
+    </div>`;
+  card.addEventListener("click", () => showDetail(eng, i, card));
+  cardList.appendChild(card);
+});
+
+function showDetail(eng, idx, card) {
+  const cards = document.querySelectorAll(".eng-card");
+  if (activeIdx === idx) {
+    detailPanel.classList.remove("show"); detailPanel.innerHTML = "";
+    card.classList.remove("active"); activeIdx = null;
+    syncQsActive(-1);
+    return;
+  }
+  cards.forEach(c => c.classList.remove("active"));
+  card.classList.add("active");
+  activeIdx = idx;
+  syncQsActive(idx);
+
+  const prs = (eng.top_prs || []).map(p => {
+    const tags = [
+      p.clean_merge  ? '<span class="pr-tag tag-clean">✓ clean</span>' : "",
+      p.closes_issue ? '<span class="pr-tag tag-issue">closes issue</span>' : "",
+    ].join("");
+    return `<div class="pr-row">
+      <span class="pr-num">#${p.number}</span>
+      <a href="${p.url}" target="_blank">${esc(p.title)}</a>
+      ${tags}
+      <span class="pr-meta">${p.files}f · ${p.merged_at}</span>
+    </div>`;
+  }).join("") || `<div style="color:#bbb;font-size:11px">No top PRs</div>`;
+
+  const avgChars = eng.avg_chars_per_review || 0;
+  detailPanel.innerHTML = `
+    <div class="detail-grid">
+      <div>
+        <h4>Top PRs by complexity</h4>
+        ${prs}
+        <div class="detail-foot">
+          ${eng.reviews_given} reviews · ${eng.distinct_reviewees_count} teammates ·
+          avg ${avgChars} chars · ${eng.unblocking_reviews} stalled cleared ·
+          ${eng.trust_rate}% clean (team avg ${eng.team_avg_trust}%)
+        </div>
+      </div>
+      <div>
+        <h4>How this score was built</h4>
+        <div class="deriv-box">
+          <div class="deriv-row">
+            <div class="deriv-label" style="color:#f54e00">Delivery ${eng.d_delivery_n}</div>
+            <div class="deriv-formula">${esc(eng.delivery_derivation)}</div>
+          </div>
+          <div class="deriv-row">
+            <div class="deriv-label" style="color:#10b981">Leverage ${eng.d_leverage_n}</div>
+            <div class="deriv-formula">${esc(eng.leverage_derivation)}</div>
+          </div>
+          <div class="deriv-row">
+            <div class="deriv-label" style="color:#3b82f6">Ownership ${eng.d_ownership_n}</div>
+            <div class="deriv-formula">${esc(eng.ownership_derivation)}</div>
+          </div>
+        </div>
+        <div class="rationale-box">
+          <div class="rationale-label">Why ${esc(eng.archetype)}</div>
+          ${esc(eng.archetype_rationale)}
+        </div>
+      </div>
+    </div>`;
+  detailPanel.classList.add("show");
+  setTimeout(() => detailPanel.scrollIntoView({ behavior:"smooth", block:"nearest" }), 50);
+}
+
+function syncQsActive(idx) {
+  document.querySelectorAll(".qs-row").forEach((r, i) => {
+    r.style.background = i === idx ? "rgba(255,255,255,.06)" : "";
+  });
+}
+
+// ── Insights ──────────────────────────────────────────────────────────────────
+const iList = document.getElementById("insightsList");
+INSIGHTS.forEach(ins => {
+  const div = document.createElement("div");
+  div.className = "insight-card";
+  div.style.setProperty("--ic", ins.color);
+  div.innerHTML = `
+    <div class="insight-title">${ins.icon} ${esc(ins.title)}</div>
+    <div class="insight-body">${esc(ins.body)}</div>`;
+  iList.appendChild(div);
+});
+
+// ── 2×2 Impact Map ────────────────────────────────────────────────────────────
+const COLORS = {
+  "Full-Stack Force": "#7c3aed",
+  "Feature Driver":   "#f54e00",
+  "Team Amplifier":   "#10b981",
+  "Reliable Closer":  "#3b82f6",
+  "Quiet Workhorse":  "#6b7280",
+};
+
+const byArch = {};
+SCATTER.forEach(e => {
+  if (!byArch[e.archetype]) byArch[e.archetype] = [];
+  byArch[e.archetype].push(e);
+});
+
+const quadrantPlugin = {
+  id: "quadrants",
+  beforeDraw(chart) {
+    const { ctx, chartArea: { left, right, top, bottom, width, height } } = chart;
+    const cx = left + width / 2, cy = top + height / 2;
+    ctx.save();
+    // Quadrant fills
+    [
+      { x:cx,   y:top,  w:right-cx,  h:cy-top,    color:"#7c3aed", label:"Full-Stack Force", lx:cx+4,   ly:top+11 },
+      { x:cx,   y:cy,   w:right-cx,  h:bottom-cy, color:"#f54e00", label:"Feature Driver",   lx:cx+4,   ly:bottom-4 },
+      { x:left, y:top,  w:cx-left,   h:cy-top,    color:"#10b981", label:"Team Amplifier",   lx:left+4, ly:top+11 },
+      { x:left, y:cy,   w:cx-left,   h:bottom-cy, color:"#6b7280", label:"Quiet Workhorse",  lx:left+4, ly:bottom-4 },
+    ].forEach(q => {
+      ctx.globalAlpha = 0.07; ctx.fillStyle = q.color;
+      ctx.fillRect(q.x, q.y, q.w, q.h);
+      ctx.globalAlpha = 1;
+      ctx.font = "bold 9px -apple-system,sans-serif";
+      ctx.fillStyle = "#b0b0b0";
+      ctx.fillText(q.label, q.lx, q.ly);
+    });
+    ctx.strokeStyle = "#d0d0d0"; ctx.lineWidth = 1; ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(cx,top); ctx.lineTo(cx,bottom); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(left,cy); ctx.lineTo(right,cy); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+};
+Chart.register(quadrantPlugin);
+
+new Chart(document.getElementById("scatter"), {
+  type: "scatter",
+  data: {
+    datasets: Object.entries(byArch).map(([arch, engs]) => ({
+      label: arch,
+      data: engs.map(e => ({ x: e.x, y: e.y, eng: e })),
+      backgroundColor: (COLORS[arch] || "#999") + "cc",
+      pointRadius:      engs.map(e => e.rank <= 5 ? 10 : 5),
+      pointHoverRadius: 14,
+    }))
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    scales: {
+      x: { min:0, max:105, grid:{color:"#f0f0f0"}, ticks:{font:{size:9}},
+           title:{display:true, text:"Delivery Quality →", font:{size:9}, color:"#999"} },
+      y: { min:0, max:105, grid:{color:"#f0f0f0"}, ticks:{font:{size:9}},
+           title:{display:true, text:"↑ Team Leverage",    font:{size:9}, color:"#999"} },
+    },
+    plugins: {
+      legend: { position:"bottom", labels:{ font:{size:9}, padding:6, boxWidth:7, usePointStyle:true } },
+      tooltip: {
+        callbacks: {
+          label(ctx) {
+            const e = ctx.raw.eng;
+            return [`${e.login} — ${e.archetype}`, `Impact ${e.impact} · #${e.rank}`];
+          }
+        }
+      }
+    }
+  }
+});
+
+// ── Hiring Manager Panel ──────────────────────────────────────────────────────
+const hmBody = document.getElementById("hmBody");
+const rankColors = ["#f5c518","#a8a8a8","#cd7f32","#ccc","#ccc"];
+TOP5.forEach((eng, i) => {
+  const strengths = (eng.strengths || []);
+  const weaknesses = (eng.weaknesses || []);
+  const sHtml = strengths.map(s =>
+    `<div class="hm-bullet"><span class="hm-icon-s">✓</span><span>${esc(s)}</span></div>`).join("") ||
+    `<div class="hm-bullet" style="color:#bbb">No dominant strength signal in this window</div>`;
+  const wHtml = weaknesses.map(w =>
+    `<div class="hm-bullet"><span class="hm-icon-w">⚠</span><span>${esc(w)}</span></div>`).join("") ||
+    `<div class="hm-bullet" style="color:#bbb">No significant weakness signal detected</div>`;
+  const sub = [
+    eng.merged_prs + " PRs merged",
+    eng.reviews_given + " reviews given",
+    eng.trust_rate + "% clean merges",
+  ].join(" · ");
+  const card = document.createElement("div");
+  card.className = "hm-eng";
+  card.innerHTML = `
+    <div class="hm-eng-top">
+      <div class="hm-rank-badge hm-rank-${eng.rank}" style="color:${rankColors[i]}">#${eng.rank}</div>
+      <img class="hm-avatar" src="${eng.avatar_url}" alt=""
+           onerror="this.src='https://github.com/identicons/${eng.login}.png'">
+      <div class="hm-eng-meta">
+        <div class="hm-eng-name">
+          ${esc(eng.login)}
+          <span class="hm-badge" style="background:${eng.archetype_color}">${esc(eng.archetype)}</span>
+        </div>
+        <div class="hm-eng-sub">${sub}</div>
+      </div>
+      <div class="hm-score" style="color:${eng.archetype_color}">${eng.impact}</div>
+    </div>
+    <div class="hm-grid">
+      <div class="hm-col">
+        <div class="hm-col-title s">✓ Strengths</div>
+        ${sHtml}
+      </div>
+      <div class="hm-col">
+        <div class="hm-col-title w">⚠ Development Areas</div>
+        ${wHtml}
+      </div>
+    </div>`;
+  hmBody.appendChild(card);
+});
+
+// ── Score Breakdown ────────────────────────────────────────────────────────────
+new Chart(document.getElementById("breakdown"), {
+  type: "bar",
+  data: {
+    labels: TOP5.map(e => e.login),
+    datasets: [
+      { label:"Delivery (40%)",  data:TOP5.map(e=>e.d_delivery_n),  backgroundColor:"#f54e00bb", borderRadius:2 },
+      { label:"Leverage (35%)",  data:TOP5.map(e=>e.d_leverage_n),  backgroundColor:"#10b981bb", borderRadius:2 },
+      { label:"Ownership (15%)", data:TOP5.map(e=>e.d_ownership_n), backgroundColor:"#3b82f6bb", borderRadius:2 },
+      { label:"Influence (10%)", data:TOP5.map(e=>e.d_influence_n), backgroundColor:"#a855f7bb", borderRadius:2 },
+    ]
+  },
+  options: {
+    indexAxis: "y",
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { position:"bottom", labels:{font:{size:9},padding:5,boxWidth:7} },
+      tooltip: {
+        callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.x.toFixed(1)}/100` }
+      }
+    },
+    scales: {
+      x: { max:100, grid:{color:"#f4f4f4"}, ticks:{font:{size:9}} },
+      y: { grid:{display:false}, ticks:{font:{size:10}} }
+    }
+  }
+});
+</script>
+</body>
+</html>

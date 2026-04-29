@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Environment
+.env
+.env.*
+
+# macOS
+.DS_Store
+
+# Vercel
+.vercel
+
+# Generated cache — re-created by fetch_data.py on first run
+_data_cache.json

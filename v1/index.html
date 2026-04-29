@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PostHog · Engineering Impact v1</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f4f5f7;color:#1a1a2e;font-size:13px}
+a{color:inherit;text-decoration:none}
+header{background:#1a1a2e;color:#fff;padding:12px 24px;display:flex;align-items:center;justify-content:space-between}
+.header-left h1{font-size:16px;font-weight:700}
+.header-left h1 span{color:#f54e00}
+.header-left p{font-size:10px;color:#888;margin-top:3px}
+.pills{display:flex;gap:6px}
+.pill{font-size:10px;background:rgba(255,255,255,.1);padding:3px 9px;border-radius:20px;color:#bbb}
+.version-tag{font-size:10px;background:#f54e00;color:#fff;padding:2px 8px;border-radius:10px;font-weight:700}
+main{max-width:1100px;margin:20px auto;padding:0 20px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.section{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 4px rgba(0,0,0,.07)}
+.section-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#999;margin-bottom:10px}
+.eng-card{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f4f4f4;cursor:pointer}
+.eng-card:last-child{border:none}
+.eng-card:hover .eng-name{color:#f54e00}
+.rank{font-size:13px;font-weight:800;color:#ccc;min-width:20px;text-align:center}
+.r1 .rank{color:#f5c518}.r2 .rank{color:#a8a8a8}.r3 .rank{color:#cd7f32}
+.avatar{width:32px;height:32px;border-radius:50%}
+.eng-info{flex:1;min-width:0}
+.eng-name{font-weight:700;font-size:12px;margin-bottom:3px}
+.dim-bars{display:flex;flex-direction:column;gap:2px}
+.dim-bar-row{display:flex;align-items:center;gap:6px}
+.dim-name{font-size:9px;color:#999;min-width:48px}
+.bar-track{flex:1;height:5px;background:#f0f0f0;border-radius:3px;overflow:hidden}
+.bar-fill{height:100%;border-radius:3px}
+.dim-val{font-size:9px;color:#999;min-width:24px;text-align:right}
+.score-big{font-size:20px;font-weight:800;color:#f54e00;text-align:center;min-width:38px}
+.chart-wrap{height:280px;position:relative;margin-top:6px}
+.insight-list{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.insight{padding:8px 10px;border-left:3px solid #f54e00;background:#fff8f5;border-radius:5px;font-size:11px;color:#555;line-height:1.4}
+.method-row{display:flex;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid #f4f4f4;font-size:11px}
+.method-row:last-child{border:none}
+.dim-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;margin-top:2px}
+.method-name{font-weight:700;min-width:80px}
+.method-pct{color:#aaa;font-size:10px}
+.method-desc{color:#999;font-size:10px;flex:1}
+.impact-def{margin-top:10px;padding:8px;background:#f9fafb;border-radius:6px;border-left:2px solid #f54e00;font-size:10px;color:#666;line-height:1.5;font-style:italic}
+.full-width{grid-column:1/-1}
+footer{text-align:center;font-size:10px;color:#bbb;padding:16px;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="header-left">
+    <h1><span>PostHog</span> · Engineering Impact</h1>
+    <p>Top contributors — last 90 days · 3-dimension model</p>
+  </div>
+  <div class="pills">
+    <span class="version-tag">v1</span>
+    <span class="pill">670 merged PRs</span>
+    <span class="pill">86 contributors</span>
+    <span class="pill">since 2026-01-29</span>
+  </div>
+</header>
+
+<main>
+  <!-- Top 5 cards -->
+  <div class="section">
+    <div class="section-label">Top 5 Engineers</div>
+    <div id="cardList"></div>
+  </div>
+
+  <!-- Score breakdown chart -->
+  <div class="section">
+    <div class="section-label">Score Breakdown — 3 Dimensions</div>
+    <div class="chart-wrap"><canvas id="breakdown"></canvas></div>
+  </div>
+
+  <!-- Insights -->
+  <div class="section">
+    <div class="section-label">Insights</div>
+    <div class="insight-list" id="insightList"></div>
+  </div>
+
+  <!-- Methodology -->
+  <div class="section">
+    <div class="section-label">Scoring Methodology</div>
+    <div class="method-row">
+      <div class="dim-dot" style="background:#f54e00"></div>
+      <span class="method-name">Delivery <span class="method-pct">40%</span></span>
+      <span class="method-desc">log(1+files) × log(1+lines) — rewards meaningful, complex PRs over trivial churn</span>
+    </div>
+    <div class="method-row">
+      <div class="dim-dot" style="background:#10b981"></div>
+      <span class="method-name">Code Quality <span class="method-pct">35%</span></span>
+      <span class="method-desc">1/(1+avg_CR×2) — fewer change requests = code trusted on first read</span>
+    </div>
+    <div class="method-row">
+      <div class="dim-dot" style="background:#3b82f6"></div>
+      <span class="method-name">Team Leverage <span class="method-pct">25%</span></span>
+      <span class="method-desc">reviews_given × depth_mult — weighted by average comment length</span>
+    </div>
+    <div class="impact-def">"Impact is the degree to which an engineer changes what ships, what holds up, and how fast everyone else moves."</div>
+  </div>
+</main>
+
+<footer>Generated 2026-04-29 11:54 UTC · github.com/PostHog/posthog</footer>
+
+<script>
+const TOP5 = [
+  {
+    "login": "webjunkie",
+    "avatar_url": "https://avatars.githubusercontent.com/u/59713?v=4",
+    "merged_prs": 26,
+    "cr_received": 0,
+    "reviews_given": 29,
+    "review_chars": 504,
+    "top_prs": [
+      {
+        "number": 54909,
+        "title": "fix(openapi): eliminate all drf-spectacular warnings and gate CI with --fail-on-warn",
+        "url": "https://github.com/PostHog/posthog/pull/54909",
+        "files": 147,
+        "complexity": 40.011,
+        "merged_at": "2026-04-24",
+        "clean": true
+      },
+      {
+        "number": 24707,
+        "title": "chore(deps): Upgrade Django 5 try 2",
+        "url": "https://github.com/PostHog/posthog/pull/24707",
+        "files": 194,
+        "complexity": 39.992,
+        "merged_at": "2026-04-27",
+        "clean": true
+      },
+      {
+        "number": 55956,
+        "title": "chore(mcp): sort tool keys in YAML and JSON definitions",
+        "url": "https://github.com/PostHog/posthog/pull/55956",
+        "files": 64,
+        "complexity": 33.423,
+        "merged_at": "2026-04-28",
+        "clean": true
+      }
+    ],
+    "d_delivery": 387.7780000000001,
+    "d_quality": 100.0,
+    "d_leverage": 30.68,
+    "d_delivery_n": 100.0,
+    "d_quality_n": 100.0,
+    "d_leverage_n": 33.0,
+    "impact": 83.2,
+    "rank": 1
+  },
+  {
+    "login": "Gilbert09",
+    "avatar_url": "https://avatars.githubusercontent.com/u/1459269?v=4",
+    "merged_prs": 30,
+    "cr_received": 0,
+    "reviews_given": 35,
+    "review_chars": 539,
+    "top_prs": [
+      {
+        "number": 56147,
+        "title": "chore(data-warehouse): Moved source docs from .com to this repo",
+        "url": "https://github.com/PostHog/posthog/pull/56147",
+        "files": 45,
+        "complexity": 29.328,
+        "merged_at": "2026-04-27",
+        "clean": true
+      },
+      {
+        "number": 56738,
+        "title": "chore(data-warehouse): Remove source docs",
+        "url": "https://github.com/PostHog/posthog/pull/56738",
+        "files": 44,
+        "complexity": 29.0,
+        "merged_at": "2026-04-28",
+        "clean": true
+      },
+      {
+        "number": 55551,
+        "title": "feat(data-warehouse): schema detail scene and source/schema metrics",
+        "url": "https://github.com/PostHog/posthog/pull/55551",
+        "files": 19,
+        "complexity": 23.986,
+        "merged_at": "2026-04-28",
+        "clean": true
+      }
+    ],
+    "d_delivery": 336.585,
+    "d_quality": 100.0,
+    "d_leverage": 36.79666666666666,
+    "d_delivery_n": 86.8,
+    "d_quality_n": 100.0,
+    "d_leverage_n": 39.6,
+    "impact": 79.6,
+    "rank": 2
+  },
+  {
+    "login": "pauldambra",
+    "avatar_url": "https://avatars.githubusercontent.com/u/984817?v=4",
+    "merged_prs": 43,
+    "cr_received": 0,
+    "reviews_given": 18,
+    "review_chars": 301,
+    "top_prs": [
+      {
+        "number": 56229,
+        "title": "feat(event-definitions): add promoted_property to EventDefinition",
+        "url": "https://github.com/PostHog/posthog/pull/56229",
+        "files": 40,
+        "complexity": 26.184,
+        "merged_at": "2026-04-28",
+        "clean": true
+      },
+      {
+        "number": 55522,
+        "title": "feat(replay): add backend logs minifilter to session inspector",
+        "url": "https://github.com/PostHog/posthog/pull/55522",
+        "files": 42,
+        "complexity": 25.828,
+        "merged_at": "2026-04-25",
+        "clean": true
+      },
+      {
+        "number": 55627,
+        "title": "feat(taxonomic-filter): better autocapture search - surface $event_type shortcuts inline in search",
+        "url": "https://github.com/PostHog/posthog/pull/55627",
+        "files": 16,
+        "complexity": 18.617,
+        "merged_at": "2026-04-24",
+        "clean": true
+      }
+    ],
+    "d_delivery": 339.44900000000007,
+    "d_quality": 100.0,
+    "d_leverage": 19.00333333333333,
+    "d_delivery_n": 87.5,
+    "d_quality_n": 100.0,
+    "d_leverage_n": 20.4,
+    "impact": 75.1,
+    "rank": 3
+  },
+  {
+    "login": "richardsolomou",
+    "avatar_url": "https://avatars.githubusercontent.com/u/2622273?v=4",
+    "merged_prs": 5,
+    "cr_received": 0,
+    "reviews_given": 31,
+    "review_chars": 40613,
+    "top_prs": [
+      {
+        "number": 56632,
+        "title": "feat(llma): allow agents to create and delete evaluation reports",
+        "url": "https://github.com/PostHog/posthog/pull/56632",
+        "files": 14,
+        "complexity": 18.466,
+        "merged_at": "2026-04-29",
+        "clean": true
+      },
+      {
+        "number": 56665,
+        "title": "fix(llma): improve sentiment + summarization MCP tool schemas",
+        "url": "https://github.com/PostHog/posthog/pull/56665",
+        "files": 9,
+        "complexity": 11.099,
+        "merged_at": "2026-04-28",
+        "clean": true
+      },
+      {
+        "number": 55681,
+        "title": "fix(llma): surface playground error messages and capture exceptions",
+        "url": "https://github.com/PostHog/posthog/pull/55681",
+        "files": 2,
+        "complexity": 5.582,
+        "merged_at": "2026-04-23",
+        "clean": true
+      }
+    ],
+    "d_delivery": 45.367,
+    "d_quality": 100.0,
+    "d_leverage": 93.0,
+    "d_delivery_n": 11.7,
+    "d_quality_n": 100.0,
+    "d_leverage_n": 100.0,
+    "impact": 64.7,
+    "rank": 4
+  },
+  {
+    "login": "rnegron",
+    "avatar_url": "https://avatars.githubusercontent.com/u/4153103?v=4",
+    "merged_prs": 21,
+    "cr_received": 0,
+    "reviews_given": 29,
+    "review_chars": 936,
+    "top_prs": [
+      {
+        "number": 51686,
+        "title": "refactor(hogli): restructure as standalone package in tools/hogli (v2)",
+        "url": "https://github.com/PostHog/posthog/pull/51686",
+        "files": 85,
+        "complexity": 34.439,
+        "merged_at": "2026-04-29",
+        "clean": true
+      },
+      {
+        "number": 56762,
+        "title": "fix(ci): replace run_id with github.ref in concurrency groups",
+        "url": "https://github.com/PostHog/posthog/pull/56762",
+        "files": 38,
+        "complexity": 20.884,
+        "merged_at": "2026-04-29",
+        "clean": true
+      },
+      {
+        "number": 54775,
+        "title": "chore(ci): upgrade paths-filter, pnpm, and rust-cache to node24",
+        "url": "https://github.com/PostHog/posthog/pull/54775",
+        "files": 32,
+        "complexity": 17.353,
+        "merged_at": "2026-04-24",
+        "clean": true
+      }
+    ],
+    "d_delivery": 181.99200000000002,
+    "d_quality": 100.0,
+    "d_leverage": 32.12,
+    "d_delivery_n": 46.9,
+    "d_quality_n": 100.0,
+    "d_leverage_n": 34.5,
+    "impact": 62.4,
+    "rank": 5
+  }
+];
+
+function esc(s){ return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+// Engineer cards
+const cl = document.getElementById("cardList");
+TOP5.forEach(eng => {
+  const card = document.createElement("div");
+  card.className = `eng-card r${eng.rank}`;
+  card.innerHTML = `
+    <div class="rank">#${eng.rank}</div>
+    <img class="avatar" src="${eng.avatar_url}" alt=""
+         onerror="this.src='https://github.com/identicons/${eng.login}.png'">
+    <div class="eng-info">
+      <div class="eng-name">${esc(eng.login)}</div>
+      <div class="dim-bars">
+        ${[["Delivery","#f54e00","d_delivery_n"],["Quality","#10b981","d_quality_n"],["Leverage","#3b82f6","d_leverage_n"]].map(([name,color,key])=>`
+        <div class="dim-bar-row">
+          <span class="dim-name">${name}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${eng[key]}%;background:${color}"></div></div>
+          <span class="dim-val">${eng[key]}</span>
+        </div>`).join("")}
+      </div>
+    </div>
+    <div class="score-big">${eng.impact}</div>`;
+  cl.appendChild(card);
+});
+
+// Insights
+const insights = [
+  { text: `#1 ${TOP5[0].login} — Delivery score ${TOP5[0].d_delivery_n}/100. Highest complexity per PR in the contributor pool.` },
+  { text: `#1 Quality: ${TOP5.reduce((a,b)=>a.d_quality_n>b.d_quality_n?a:b).login} leads with quality score ${Math.max(...TOP5.map(e=>e.d_quality_n))} — fewest change requests relative to PRs merged.` },
+  { text: `#1 Leverage: ${TOP5.reduce((a,b)=>a.d_leverage_n>b.d_leverage_n?a:b).login} leads review contribution with score ${Math.max(...TOP5.map(e=>e.d_leverage_n))}/100.` },
+];
+const il = document.getElementById("insightList");
+insights.forEach(i => {
+  const d = document.createElement("div");
+  d.className = "insight";
+  d.textContent = i.text;
+  il.appendChild(d);
+});
+
+// Chart
+new Chart(document.getElementById("breakdown"), {
+  type:"bar",
+  data:{
+    labels: TOP5.map(e=>e.login),
+    datasets:[
+      { label:"Delivery (40%)",      data:TOP5.map(e=>e.d_delivery_n),  backgroundColor:"#f54e00bb", borderRadius:2 },
+      { label:"Code Quality (35%)",  data:TOP5.map(e=>e.d_quality_n),   backgroundColor:"#10b981bb", borderRadius:2 },
+      { label:"Team Leverage (25%)", data:TOP5.map(e=>e.d_leverage_n),  backgroundColor:"#3b82f6bb", borderRadius:2 },
+    ]
+  },
+  options:{
+    indexAxis:"y", responsive:true, maintainAspectRatio:false,
+    plugins:{ legend:{position:"bottom",labels:{font:{size:9},padding:5,boxWidth:7}},
+      tooltip:{ callbacks:{ label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.x.toFixed(1)}/100` } } },
+    scales:{
+      x:{ max:100, grid:{color:"#f4f4f4"}, ticks:{font:{size:9}} },
+      y:{ grid:{display:false}, ticks:{font:{size:10}} }
+    }
+  }
+});
+</script>
+</body>
+</html>
